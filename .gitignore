@@ -16,7 +16,6 @@ terraform/*.tfstate
 terraform/*.tfstate.*
 terraform/*.tfvars
 !terraform/terraform.tfvars.example
-terraform/.terraform.lock.hcl
 terraform/crash.log
 
 # Editor / OS
