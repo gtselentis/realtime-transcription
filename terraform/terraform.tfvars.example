@@ -1,0 +1,9 @@
+aws_region   = "us-east-1"
+project_name = "realtime-transcription"
+environment  = "dev"
+
+# Leave empty for the first `terraform apply` (the task definition falls
+# back to the newly-created ECR repo's :latest tag). After building and
+# pushing an image, set this to the full image URI to pin a specific tag,
+# e.g. "123456789012.dkr.ecr.us-east-1.amazonaws.com/realtime-transcription-dev-backend:v1".
+container_image = ""

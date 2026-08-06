@@ -1,0 +1,23 @@
+[project]
+name = "realtime-transcription-backend"
+version = "0.1.0"
+description = "WebSocket backend that bridges browser audio to Amazon Transcribe streaming"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "amazon-transcribe>=0.6.2",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.27",
+    "websockets>=13.0",
+]
+
+[tool.uv]
+package = false
