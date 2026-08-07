@@ -16,6 +16,8 @@ over the same connection, so text appears live as you speak.
   host it however you like elsewhere).
 - `scripts/` - Dev tooling, notably `stream_wav_to_local_ws.py` for
   exercising the backend's WS protocol without a browser.
+- `docs/` - Design notes not tied to the current implementation, e.g.
+  future-evolution thinking.
 
 ## WebSocket protocol
 
@@ -94,9 +96,27 @@ docker push <ecr_repo_url>:v1
 terraform apply -var="container_image=<ecr_repo_url>:v1"
 ```
 
-`terraform output ws_endpoint_url` gives the deployed WS endpoint - put it
-in the frontend's `.env` as `VITE_WS_URL` for a local frontend pointed at
-the real backend.
+## Testing the frontend against the deployed backend
+
+Once the backend is deployed (above), you can run the frontend locally
+and point it at the real ECS-hosted backend instead of `localhost:8000`:
+
+```sh
+cd terraform
+terraform output ws_endpoint_url   # ws://<alb-dns-name>/ws
+
+cd ../frontend
+npm install                        # if you haven't already
+cp .env.example .env               # if .env doesn't exist yet
+# edit .env, set VITE_WS_URL to the ws_endpoint_url value above
+npm run dev
+```
+
+Open the printed `localhost` URL and click "Start listening" as usual.
+This only works with a frontend served from `localhost` - the deployed
+ALB listener is HTTP-only (`ws://`, not `wss://`), and browsers require a
+secure context for microphone access on any non-`localhost` origin. See
+"Custom domain + TLS" below.
 
 ## Known follow-ups (deliberately out of scope for this first pass)
 
