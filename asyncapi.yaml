@@ -1,0 +1,267 @@
+asyncapi: 3.0.0
+info:
+  title: Realtime Transcription WebSocket API
+  version: 1.0.0
+  description: |
+    Single WebSocket channel bridging a browser microphone stream to Amazon
+    Transcribe's streaming API. The backend forwards raw audio to Transcribe
+    and relays partial/final transcript results back over the same
+    connection.
+
+    Two frame kinds share the channel:
+    - **JSON text frames** for control/transcript messages (modeled below).
+    - **Binary frames** carrying raw Int16 PCM LE audio, no envelope
+      (documented as `audioChunk` below; not JSON, so not fully typeable in
+      this spec's schema objects).
+
+    Source of truth for the JSON schemas is
+    `backend/app/protocol.py` / `frontend/src/ws/protocol.ts` (kept in sync
+    by hand - no shared codegen).
+  license:
+    name: UNLICENSED
+
+servers:
+  local:
+    host: localhost:8000
+    protocol: ws
+    description: Local dev backend (uvicorn --reload).
+  deployed:
+    host: "{albDnsName}"
+    protocol: ws
+    description: |
+      ECS Fargate-hosted backend behind an ALB. HTTP/`ws://` only today - no
+      ACM cert/domain yet, so a frontend must be served from `localhost` to
+      satisfy the browser's secure-context requirement for mic access.
+    variables:
+      albDnsName:
+        description: Value of the `alb_dns_name` Terraform output.
+        default: realtime-transcription-dev-alb-923398920.us-east-1.elb.amazonaws.com
+
+defaultContentType: application/json
+
+channels:
+  transcription:
+    address: /ws
+    description: |
+      One channel per browser connection. Lifecycle: client sends `start`,
+      server opens a Transcribe stream and replies `ready`, client then
+      streams binary PCM chunks and receives `partial`/`final` transcript
+      events until it sends `stop` (or disconnects), after which the server
+      tears down the Transcribe session and closes the socket.
+    messages:
+      start:
+        $ref: "#/components/messages/start"
+      stop:
+        $ref: "#/components/messages/stop"
+      audioChunk:
+        $ref: "#/components/messages/audioChunk"
+      ready:
+        $ref: "#/components/messages/ready"
+      partial:
+        $ref: "#/components/messages/partial"
+      final:
+        $ref: "#/components/messages/final"
+      error:
+        $ref: "#/components/messages/error"
+      closed:
+        $ref: "#/components/messages/closed"
+
+operations:
+  sendStart:
+    action: send
+    channel:
+      $ref: "#/channels/transcription"
+    summary: Client opens a transcription session.
+    messages:
+      - $ref: "#/channels/transcription/messages/start"
+
+  sendAudioChunk:
+    action: send
+    channel:
+      $ref: "#/channels/transcription"
+    summary: Client streams microphone audio after receiving `ready`.
+    messages:
+      - $ref: "#/channels/transcription/messages/audioChunk"
+
+  sendStop:
+    action: send
+    channel:
+      $ref: "#/channels/transcription"
+    summary: Client signals end of audio input; server finalizes and closes.
+    messages:
+      - $ref: "#/channels/transcription/messages/stop"
+
+  receiveReady:
+    action: receive
+    channel:
+      $ref: "#/channels/transcription"
+    summary: Server confirms the Transcribe stream is open; client may start sending audio.
+    messages:
+      - $ref: "#/channels/transcription/messages/ready"
+
+  receiveTranscript:
+    action: receive
+    channel:
+      $ref: "#/channels/transcription"
+    summary: Server relays incremental (partial) or settled (final) transcription results.
+    messages:
+      - $ref: "#/channels/transcription/messages/partial"
+      - $ref: "#/channels/transcription/messages/final"
+
+  receiveError:
+    action: receive
+    channel:
+      $ref: "#/channels/transcription"
+    summary: Server reports a fatal error (e.g. failed to open Transcribe stream, mid-stream Transcribe failure). The connection is closed immediately after.
+    messages:
+      - $ref: "#/channels/transcription/messages/error"
+
+  receiveClosed:
+    action: receive
+    channel:
+      $ref: "#/channels/transcription"
+    summary: |
+      Reserved: a graceful-close notification. Defined in both the backend
+      and frontend protocol modules but not currently emitted by the server
+      - the server closes the raw WebSocket directly on normal completion
+      instead of sending this message first.
+    messages:
+      - $ref: "#/channels/transcription/messages/closed"
+
+components:
+  messages:
+    start:
+      summary: Begin a transcription session.
+      payload:
+        $ref: "#/components/schemas/StartMessage"
+
+    stop:
+      summary: End audio input for the current session.
+      payload:
+        $ref: "#/components/schemas/StopMessage"
+
+    audioChunk:
+      summary: Raw microphone audio, one WS binary frame per chunk.
+      description: |
+        Not a JSON message - the payload below documents the binary frame's
+        format for reference; `contentType` overrides the channel default.
+      contentType: application/octet-stream
+      payload:
+        type: string
+        format: binary
+        description: >-
+          Raw Int16 PCM, little-endian, mono, sampled at the rate declared
+          in `start.sampleRate` (16000). No envelope/header.
+
+    ready:
+      summary: Transcribe stream is open; safe to start sending audio.
+      payload:
+        $ref: "#/components/schemas/ReadyMessage"
+
+    partial:
+      summary: Incremental transcript result, subject to change under the same resultId.
+      payload:
+        $ref: "#/components/schemas/PartialMessage"
+
+    final:
+      summary: Settled transcript result for a given resultId.
+      payload:
+        $ref: "#/components/schemas/FinalMessage"
+
+    error:
+      summary: Fatal error; server closes the connection immediately after sending this.
+      payload:
+        $ref: "#/components/schemas/ErrorMessage"
+
+    closed:
+      summary: Reserved graceful-close notification (not currently sent by the server).
+      payload:
+        $ref: "#/components/schemas/ClosedMessage"
+
+  schemas:
+    StartMessage:
+      type: object
+      additionalProperties: false
+      required: [type, sampleRate, languageCode]
+      properties:
+        type:
+          type: string
+          const: start
+        sampleRate:
+          type: integer
+          const: 16000
+          description: Only 16kHz is currently accepted.
+        languageCode:
+          type: string
+          description: Amazon Transcribe language code, e.g. "en-US".
+          examples: ["en-US"]
+
+    StopMessage:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          type: string
+          const: stop
+
+    ReadyMessage:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          type: string
+          const: ready
+
+    PartialMessage:
+      type: object
+      additionalProperties: false
+      required: [type, text, resultId]
+      properties:
+        type:
+          type: string
+          const: partial
+        text:
+          type: string
+        resultId:
+          type: string
+          description: Stable identifier grouping partial revisions and their eventual final result.
+
+    FinalMessage:
+      type: object
+      additionalProperties: false
+      required: [type, text, resultId]
+      properties:
+        type:
+          type: string
+          const: final
+        text:
+          type: string
+        resultId:
+          type: string
+
+    ErrorMessage:
+      type: object
+      additionalProperties: false
+      required: [type, message, fatal]
+      properties:
+        type:
+          type: string
+          const: error
+        message:
+          type: string
+        fatal:
+          type: boolean
+          description: Always true today - every error currently ends the connection.
+
+    ClosedMessage:
+      type: object
+      additionalProperties: false
+      required: [type, reason]
+      properties:
+        type:
+          type: string
+          const: closed
+        reason:
+          type: string

@@ -13,7 +13,9 @@ resource "aws_lb" "this" {
 }
 
 resource "aws_lb_target_group" "backend" {
-  name        = "${local.name_prefix}-backend"
+  # AWS caps target group names at 32 chars; "-backend" would overflow it
+  # for the default project_name/environment, so use a shorter suffix.
+  name        = "${local.name_prefix}-tg"
   port        = var.container_port
   protocol    = "HTTP"
   vpc_id      = aws_vpc.this.id
@@ -29,7 +31,7 @@ resource "aws_lb_target_group" "backend" {
     unhealthy_threshold = 3
   }
 
-  tags = { Name = "${local.name_prefix}-backend" }
+  tags = { Name = "${local.name_prefix}-tg" }
 }
 
 # HTTP only - no ACM cert/domain yet. Browsers require a secure context for
