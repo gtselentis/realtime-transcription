@@ -1,0 +1,56 @@
+title Realtime Transcription - WebSocket client/server flow
+
+participant "Browser\n(React frontend)" as C
+participant "FastAPI backend\n(ws_handler.py)" as S
+participant "Amazon Transcribe\n(streaming API)" as T
+
+C->S: WS connect GET /ws (Upgrade: websocket)
+activate S
+S-->C: 101 Switching Protocols
+
+note over C,S: Session start
+
+C->S: [text] {"type":"start","sampleRate":16000,"languageCode":"en-US"}
+S->T: StartStreamTranscriptionAsync
+activate T
+
+alt Transcribe stream opens successfully
+    T-->S: stream opened
+    S-->C: [text] {"type":"ready"}
+
+    note over C,T: Steady-state streaming (repeats until stop)
+    loop while session active
+        C->S: [binary] raw PCM16LE audio chunk (no envelope)
+        S->T: forward audio chunk
+        T-->S: transcript event
+        alt incremental (unsettled) result
+            S-->C: [text] {"type":"partial","text":"...","resultId":"r1"}
+        else settled result
+            S-->C: [text] {"type":"final","text":"...","resultId":"r1"}
+        end
+    end
+
+    note over C,S: Graceful stop
+    C->S: [text] {"type":"stop"}
+    S->T: close Transcribe stream
+    deactivate T
+    S-->C: WS close (normal closure)
+    deactivate S
+
+else Transcribe stream fails to open
+    T-->S: exception opening stream
+    deactivate T
+    S-->C: [text] {"type":"error","message":"...","fatal":true}
+    S-->C: WS close
+    deactivate S
+end
+
+note over C,T: Mid-stream failure variant (e.g. Transcribe idle-timeout ~15s silence, or transport error)
+C->S: [binary] audio chunk
+S->T: forward audio chunk
+T-->S: stream error / exception
+S-->C: [text] {"type":"error","message":"...","fatal":true}
+S-->C: WS close
+deactivate S
+
+note over S,C: Note: {"type":"closed","reason":"..."} is defined in both\nbackend/app/protocol.py and frontend/src/ws/protocol.ts but is\nnot currently emitted by the server - reserved for a future\ngraceful pre-close notification. The server today closes the\nraw WS directly instead of sending it.
