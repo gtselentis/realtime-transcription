@@ -19,3 +19,11 @@ class Settings(BaseSettings):
 
     # How long to wait for the client's `start` control message before closing.
     start_message_timeout_seconds: float = 5.0
+
+    # Amazon Transcribe's SessionResumeWindow (1-300 minutes): how long a
+    # session ID stays eligible for reconnect. None (default) omits the
+    # header entirely - AWS doesn't document a default when it's absent, so
+    # don't assume any implicit resume behavior with it unset. See
+    # docs/resiliency-plan.md Q3 for why this isn't relied on for accuracy
+    # yet - it's exposed as a knob for empirical testing, not a solved fix.
+    transcribe_session_resume_window_minutes: int | None = Field(default=None, ge=1, le=300)

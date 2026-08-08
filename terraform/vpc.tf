@@ -15,7 +15,9 @@ resource "aws_internet_gateway" "this" {
   tags   = { Name = local.name_prefix }
 }
 
-# Public subnets: hold the ALB and the NAT Gateway(s).
+# Public subnets: hold the ALB only. Nothing else needs to be internet-
+# reachable or internet-facing - see vpc-endpoints.tf for how the ECS tasks
+# in the private subnets reach AWS services without a NAT Gateway.
 resource "aws_subnet" "public" {
   count                   = 2
   vpc_id                  = aws_vpc.this.id
@@ -26,8 +28,10 @@ resource "aws_subnet" "public" {
   tags = { Name = "${local.name_prefix}-public-${local.azs[count.index]}" }
 }
 
-# Private subnets: hold the ECS tasks. Outbound-only internet access via NAT,
-# needed for the backend to reach the Amazon Transcribe streaming endpoint.
+# Private subnets: hold the ECS tasks. No route to the internet at all (no
+# NAT Gateway, no IGW route) - the backend only ever needs to reach AWS
+# services (Transcribe streaming, ECR, CloudWatch Logs), all of which are
+# reached via VPC endpoints instead. See vpc-endpoints.tf.
 resource "aws_subnet" "private" {
   count             = 2
   vpc_id            = aws_vpc.this.id
@@ -35,24 +39,6 @@ resource "aws_subnet" "private" {
   availability_zone = local.azs[count.index]
 
   tags = { Name = "${local.name_prefix}-private-${local.azs[count.index]}" }
-}
-
-# single_nat_gateway=true (default): one NAT Gateway, cheaper but not
-# HA - if its AZ has an outage, private-subnet tasks in the other AZ lose
-# outbound access too. Set to false for one NAT per AZ.
-resource "aws_eip" "nat" {
-  count  = var.single_nat_gateway ? 1 : 2
-  domain = "vpc"
-  tags   = { Name = "${local.name_prefix}-nat-${count.index}" }
-}
-
-resource "aws_nat_gateway" "this" {
-  count         = var.single_nat_gateway ? 1 : 2
-  allocation_id = aws_eip.nat[count.index].id
-  subnet_id     = aws_subnet.public[count.index].id
-  depends_on    = [aws_internet_gateway.this]
-
-  tags = { Name = "${local.name_prefix}-nat-${count.index}" }
 }
 
 resource "aws_route_table" "public" {
@@ -72,22 +58,20 @@ resource "aws_route_table_association" "public" {
   route_table_id = aws_route_table.public.id
 }
 
+# No routes here beyond the implicit local (in-VPC) one - the S3 gateway
+# endpoint in vpc-endpoints.tf adds its own route to this table via
+# route_table_ids, and the interface endpoints don't need routes at all
+# (they're just ENIs with DNS records, resolved via private_dns_enabled).
 resource "aws_route_table" "private" {
-  count  = var.single_nat_gateway ? 1 : 2
   vpc_id = aws_vpc.this.id
 
-  route {
-    cidr_block     = "0.0.0.0/0"
-    nat_gateway_id = aws_nat_gateway.this[count.index].id
-  }
-
-  tags = { Name = "${local.name_prefix}-private-${count.index}" }
+  tags = { Name = "${local.name_prefix}-private" }
 }
 
 resource "aws_route_table_association" "private" {
   count          = 2
   subnet_id      = aws_subnet.private[count.index].id
-  route_table_id = var.single_nat_gateway ? aws_route_table.private[0].id : aws_route_table.private[count.index].id
+  route_table_id = aws_route_table.private.id
 }
 
 resource "aws_security_group" "alb" {

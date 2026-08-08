@@ -52,10 +52,16 @@ async def handle_connection(websocket: WebSocket, settings: Settings) -> None:
     if start_message is None:
         return
 
+    # A dedicated UUID for Transcribe's own SessionId (distinct from
+    # connection_id above, which is just a short log-correlation tag) -
+    # Transcribe requires the full 36-char UUID format.
+    transcribe_session_id = str(uuid4())
     stream = TranscribeStream(
         region=settings.aws_region,
         language_code=start_message.languageCode,
         sample_rate_hz=start_message.sampleRate,
+        session_id=transcribe_session_id,
+        session_resume_window_minutes=settings.transcribe_session_resume_window_minutes,
     )
     try:
         await stream.start()

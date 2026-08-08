@@ -57,9 +57,3 @@ variable "log_retention_days" {
   type        = number
   default     = 14
 }
-
-variable "single_nat_gateway" {
-  description = "Use one NAT Gateway for all private subnets (cheaper, not HA) instead of one per AZ."
-  type        = bool
-  default     = true
-}

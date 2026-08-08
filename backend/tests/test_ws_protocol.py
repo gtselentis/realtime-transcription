@@ -22,10 +22,19 @@ class FakeTranscribeStream:
 
     instances: list["FakeTranscribeStream"] = []
 
-    def __init__(self, region: str, language_code: str, sample_rate_hz: int) -> None:
+    def __init__(
+        self,
+        region: str,
+        language_code: str,
+        sample_rate_hz: int,
+        session_id: str | None = None,
+        session_resume_window_minutes: int | None = None,
+    ) -> None:
         self.region = region
         self.language_code = language_code
         self.sample_rate_hz = sample_rate_hz
+        self.session_id = session_id
+        self.session_resume_window_minutes = session_resume_window_minutes
         self.sent_chunks: list[bytes] = []
         self.ended = False
         self.closed = False
